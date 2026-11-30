@@ -20,6 +20,9 @@
                     <button onclick="copyToClipboard('{{ new_key }}', this)" class="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm transition">
                         <i data-lucide="copy" class="w-3.5 h-3.5"></i> Copy Key
                     </button>
+                    <button onclick="openWebsiteCodeModal('{{ new_key }}', '{{ new_user }}')" class="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm transition">
+                        <i data-lucide="code-2" class="w-3.5 h-3.5"></i> Connect Website
+                    </button>
                 </div>
             </div>
         </div>
@@ -47,6 +50,9 @@
             <i data-lucide="refresh-cw" class="w-5 h-5 text-indigo-600"></i>
             <span>New API Key Generated: <code class="font-mono font-bold bg-white px-2 py-0.5 rounded border border-indigo-200 text-indigo-800">{{ new_key }}</code></span>
             <button onclick="copyToClipboard('{{ new_key }}', this)" class="text-xs font-bold text-indigo-600 hover:text-indigo-800 ml-2">Copy</button>
+            <button onclick="openWebsiteCodeModal('{{ new_key }}')" class="text-xs font-bold text-emerald-600 hover:text-emerald-800 ml-2 inline-flex items-center gap-1">
+                <i data-lucide="code-2" class="w-3.5 h-3.5"></i> Connect Website
+            </button>
         </div>
         <button onclick="this.parentElement.remove()" class="text-indigo-600 hover:text-indigo-800"><i data-lucide="x" class="w-4 h-4"></i></button>
     </div>
@@ -266,6 +272,17 @@
                             <!-- Actions -->
                             <td class="py-3.5 px-4 text-center whitespace-nowrap">
                                 <div class="inline-flex items-center gap-1.5">
+                                    <!-- Connect Website Button with Particular Key -->
+                                    <button
+                                        type="button"
+                                        onclick="openWebsiteCodeModal('{{ u.api_key }}', '{{ u.username }}', '{{ u.email or '' }}')"
+                                        class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 hover:text-indigo-800 border border-indigo-200 transition"
+                                        title="Connect Website with {{ u.username }}'s Key"
+                                    >
+                                        <i data-lucide="code-2" class="w-3.5 h-3.5 text-indigo-600"></i>
+                                        <span>Connect Website</span>
+                                    </button>
+
                                     <!-- Edit User Button -->
                                     <button
                                         type="button"
@@ -321,44 +338,7 @@
         </div>
     </div>
 
-    <!-- API Integration Guide for Users -->
-    <div class="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/80 shadow-sm space-y-4">
-        <div class="flex items-center gap-2 border-b border-slate-100 pb-3">
-            <div class="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold">
-                <i data-lucide="code" class="w-4 h-4"></i>
-            </div>
-            <div>
-                <h3 class="text-base font-bold text-slate-900">How Platforms Use Their API Key</h3>
-                <p class="text-xs text-slate-500">Provide the generated key to your platform developer</p>
-            </div>
-        </div>
 
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs font-mono">
-            <!-- cURL -->
-            <div>
-                <span class="block text-slate-600 font-sans font-semibold mb-1">cURL Example</span>
-                <pre class="bg-slate-900 text-slate-100 p-4 rounded-xl overflow-x-auto leading-relaxed">
-curl -X POST https://customers-data-hxgm.onrender.com/api/customers \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: key_live_xxxxxxxxxxxxxxxx" \
-  -d '{"phone": "9876543210", "name": "Buyer 1"}'</pre>
-            </div>
-
-            <!-- JavaScript -->
-            <div>
-                <span class="block text-slate-600 font-sans font-semibold mb-1">JavaScript Fetch Example</span>
-                <pre class="bg-slate-900 text-slate-100 p-4 rounded-xl overflow-x-auto leading-relaxed">
-fetch('https://customers-data-hxgm.onrender.com/api/customers', {
-  method: 'POST',
-  headers: {
-    'Content-Type': 'application/json',
-    'X-API-Key': 'key_live_xxxxxxxxxxxxxxxx'
-  },
-  body: JSON.stringify({ phone: "9876543210", name: "Buyer 1" })
-});</pre>
-            </div>
-        </div>
-    </div>
 
     <!-- Edit User / Platform Modal -->
     <div id="editUserModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden items-center justify-center p-4">

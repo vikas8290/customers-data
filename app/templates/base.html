@@ -188,29 +188,54 @@
             </div>
 
             <div class="p-6 space-y-6 text-sm">
+                <!-- Active Platform Key Indicator Banner -->
+                <div id="modalUserBanner" class="hidden bg-indigo-50 border border-indigo-200 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-xs">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                            <i data-lucide="key" class="w-4 h-4"></i>
+                        </div>
+                        <div class="text-xs">
+                            <span class="text-slate-500 font-medium">Customized for Platform:</span>
+                            <span id="modalBannerUsername" class="font-bold text-indigo-950 ml-1"></span>
+                            <span id="modalBannerEmail" class="text-slate-400 font-mono text-[11px] ml-1"></span>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-1.5 self-start sm:self-auto">
+                        <code id="modalBannerKey" class="bg-white px-2.5 py-1 rounded-lg border border-indigo-200 text-indigo-800 font-mono font-bold text-xs select-all"></code>
+                        <span class="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">Webhook Ready</span>
+                    </div>
+                </div>
+
                 <!-- Dual Key Requirement Callout -->
                 <div class="bg-amber-50/80 border border-amber-200 rounded-xl p-4 flex items-start gap-3">
                     <div class="w-7 h-7 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0 mt-0.5">
                         <i data-lucide="shield-alert" class="w-4 h-4"></i>
                     </div>
                     <div class="text-xs text-amber-900 space-y-1">
-                        <p class="font-bold text-amber-950">Dual Authentication Required for All API Calls:</p>
+                        <p class="font-bold text-amber-950">Dual Authentication Required for Webhook Submissions:</p>
                         <ul class="list-disc list-inside space-y-0.5 text-amber-800">
                             <li><span class="font-semibold text-slate-900">SECRET_KEY</span>: <code class="bg-amber-100 text-amber-900 px-1.5 py-0.5 rounded font-mono font-bold select-all">uFNj1xDgFM9ONAtp</code> (<code class="font-mono">X-Secret-Key</code>).</li>
-                            <li><span class="font-semibold text-slate-900">User API Key</span>: Generated under <a href="/users" class="underline font-bold text-indigo-700">Users & API Keys</a> (<code class="bg-amber-100 px-1 py-0.5 rounded font-mono">X-API-Key</code>). Default Platform Key: <code class="bg-indigo-100 text-indigo-900 px-1.5 py-0.5 rounded font-mono font-bold select-all">key_live_4cd32dfa2caa35276ca9f53446267f9c</code> (Platform: <span class="font-semibold">Customer</span> / <span class="font-mono text-[11px]">portal@customer.com</span>).</li>
+                            <li><span class="font-semibold text-slate-900">User API Key</span>: <span id="modalActivePlatformDesc">Platform Key: <code id="modalActiveApiKey" class="bg-indigo-100 text-indigo-900 px-1.5 py-0.5 rounded font-mono font-bold select-all">key_live_4cd32dfa2caa35276ca9f53446267f9c</code> (Platform: <span id="modalActivePlatformName" class="font-semibold">Customer</span>)</span>.</li>
                         </ul>
-                        <p class="text-[11px] text-amber-700 pt-1">When leads are submitted with a User's API key, their platform name is automatically recorded in the <span class="font-semibold">From</span> column.</p>
+                        <p class="text-[11px] text-amber-700 pt-1">When leads are submitted with this User's API key, their platform name is automatically recorded in the <span class="font-semibold">From</span> column.</p>
                     </div>
                 </div>
 
-                <!-- API Endpoint Callout -->
+                <!-- Webhook URL / API Endpoint Callout -->
                 <div>
-                    <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">API Endpoint (CORS Enabled)</p>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                            Webhook URL / Lead Collection Endpoint (POST)
+                        </p>
+                        <span class="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                            CORS Enabled
+                        </span>
+                    </div>
                     <div class="flex items-center gap-2 bg-slate-900 text-emerald-400 font-mono text-xs p-3.5 rounded-xl border border-slate-800">
                         <span class="text-blue-400 font-bold">POST</span>
                         <span id="apiEndpointUrl" class="font-mono text-slate-200 truncate">https://your-domain.onrender.com/api/customers</span>
                     </div>
-                    <p class="text-[11px] text-slate-500 mt-1.5">Only <span class="font-semibold text-slate-700">phone</span> is required (Indian 10-digit or +91 format, stored as <code class="font-mono text-indigo-600 bg-indigo-50 px-1 py-0.5 rounded font-bold">+91XXXXXXXXXX</code>, unique).</p>
+                    <p class="text-[11px] text-slate-500 mt-1.5">Implement this Webhook URL in your website forms, landing page scripts, or webhook handlers. Only <span class="font-semibold text-slate-700">phone</span> is required (Indian 10-digit or +91 format, stored as <code class="font-mono text-indigo-600 bg-indigo-50 px-1 py-0.5 rounded font-bold">+91XXXXXXXXXX</code>, unique).</p>
                 </div>
 
                 <!-- Fields Reference Table -->
@@ -585,22 +610,64 @@ async function handleCustomerForm(e) {
             lucide.createIcons();
         }
 
-        function openWebsiteCodeModal() {
+        let activeModalKey = 'key_live_4cd32dfa2caa35276ca9f53446267f9c';
+        let activeModalUser = 'Customer';
+        const defaultCustomerApiKey = 'key_live_4cd32dfa2caa35276ca9f53446267f9c';
+
+        function openWebsiteCodeModal(apiKey, username, email) {
             const modal = document.getElementById('websiteModal');
-            if (modal) {
-                const origin = window.location.origin;
-                const endpointSpan = document.getElementById('apiEndpointUrl');
-                if (endpointSpan) {
-                    endpointSpan.innerText = origin + '/api/customers';
-                }
-                // Update placeholder domain in all code blocks with actual origin
-                document.querySelectorAll('.modal-code-snippet').forEach(el => {
-                    el.innerHTML = el.innerHTML.replaceAll('https://your-domain.onrender.com', origin);
-                });
-                modal.classList.remove('hidden');
-                modal.classList.add('flex');
-                lucide.createIcons();
+            if (!modal) return;
+
+            const origin = window.location.origin;
+            const endpointSpan = document.getElementById('apiEndpointUrl');
+            if (endpointSpan) {
+                endpointSpan.innerText = origin + '/api/customers';
             }
+
+            const targetKey = (apiKey && apiKey.trim()) ? apiKey.trim() : defaultCustomerApiKey;
+            const targetUser = (username && username.trim()) ? username.trim() : 'Customer';
+
+            // Update user banner
+            const banner = document.getElementById('modalUserBanner');
+            const bannerUsername = document.getElementById('modalBannerUsername');
+            const bannerEmail = document.getElementById('modalBannerEmail');
+            const bannerKey = document.getElementById('modalBannerKey');
+            if (banner && bannerUsername && bannerKey) {
+                if (targetKey !== defaultCustomerApiKey) {
+                    bannerUsername.innerText = targetUser;
+                    if (bannerEmail) bannerEmail.innerText = email ? `(${email})` : '';
+                    bannerKey.innerText = targetKey;
+                    banner.classList.remove('hidden');
+                } else {
+                    banner.classList.add('hidden');
+                }
+            }
+
+            // Update active key in dual auth explanation
+            const activeKeyElem = document.getElementById('modalActiveApiKey');
+            if (activeKeyElem) activeKeyElem.innerText = targetKey;
+            const activePlatformElem = document.getElementById('modalActivePlatformName');
+            if (activePlatformElem) activePlatformElem.innerText = targetUser;
+
+            // Replace placeholder domain and dynamic API key across all code snippets
+            document.querySelectorAll('.modal-code-snippet').forEach(el => {
+                let code = el.innerHTML;
+                code = code.replaceAll('https://your-domain.onrender.com', origin);
+                if (activeModalKey !== targetKey) {
+                    code = code.replaceAll(activeModalKey, targetKey);
+                }
+                if (activeModalUser !== targetUser) {
+                    code = code.replaceAll(activeModalUser, targetUser);
+                }
+                el.innerHTML = code;
+            });
+
+            activeModalKey = targetKey;
+            activeModalUser = targetUser;
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            lucide.createIcons();
         }
 
         function closeWebsiteCodeModal() {

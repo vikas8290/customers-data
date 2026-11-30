@@ -19,6 +19,7 @@ from app.database import db_manager
 from app.auth import (
     verify_customer_api_access,
     verify_admin_access,
+    verify_admin_customer_access,
     verify_api_both_keys,
     secret_key_header_scheme,
     api_key_header_scheme,
@@ -40,8 +41,8 @@ def health_check():
     "/customers",
     response_model=CustomerResponse,
     status_code=status.HTTP_201_CREATED,
-    summary="Collect Customer Data (Requires BOTH SECRET_KEY & User API Key)",
-    description="Endpoint for platforms/websites to submit leads. Both SECRET_KEY and User API Key are strictly required. The customer's 'from' column is automatically tagged with the user/platform name."
+    summary="Webhook: Collect Customer Lead (Dual Auth: SECRET_KEY & User API Key)",
+    description="Webhook endpoint for platforms/websites to submit leads. Requires both SECRET_KEY and User API Key. User API Keys can only submit leads to this webhook; customer data access is restricted to Admin."
 )
 async def collect_customer(
     request: Request,
@@ -147,8 +148,8 @@ async def collect_customer(
 @router.get(
     "/customers",
     response_model=PaginatedCustomersResponse,
-    dependencies=[Depends(verify_api_both_keys)],
-    summary="Get List of Customers (Requires BOTH SECRET_KEY & User API Key)"
+    dependencies=[Depends(verify_admin_customer_access)],
+    summary="Get List of Customers (Admin Only)"
 )
 def get_customers(
     search: Optional[str] = Query(None, description="Search term for name, phone, email, city, address"),
@@ -158,7 +159,7 @@ def get_customers(
     page: int = Query(1, ge=1, description="Page number"),
     page_size: int = Query(20, ge=1, le=100, description="Items per page"),
 ):
-    """Retrieve filtered, paginated customers list."""
+    """Retrieve filtered, paginated customers list (Admin only)."""
     items, total = customer_service.list_customers(
         search=search,
         source=source,
@@ -180,9 +181,9 @@ def get_customers(
 
 @router.get(
     "/customers/export/excel",
-    dependencies=[Depends(verify_api_both_keys)],
-    summary="Download Filtered Customers in Excel File (Requires BOTH SECRET_KEY & User API Key)",
-    description="Export customer records to an Excel (.xlsx) spreadsheet matching search, source, city, and state filters."
+    dependencies=[Depends(verify_admin_customer_access)],
+    summary="Download Filtered Customers in Excel File (Admin Only)",
+    description="Export customer records to an Excel (.xlsx) spreadsheet matching search, source, city, and state filters. Admin only."
 )
 def api_export_customers_excel(
     search: Optional[str] = Query(None, description="Search term across name, phone, email, city, address"),
@@ -212,8 +213,8 @@ def api_export_customers_excel(
 @router.get(
     "/customers/{customer_id}",
     response_model=CustomerResponse,
-    dependencies=[Depends(verify_api_both_keys)],
-    summary="Get Single Customer by ID (Requires BOTH SECRET_KEY & User API Key)"
+    dependencies=[Depends(verify_admin_customer_access)],
+    summary="Get Single Customer by ID (Admin Only)"
 )
 def get_customer(customer_id: str):
     """Fetch details of a specific customer by ID."""
@@ -228,8 +229,8 @@ def get_customer(customer_id: str):
 @router.put(
     "/customers/{customer_id}",
     response_model=CustomerResponse,
-    dependencies=[Depends(verify_api_both_keys)],
-    summary="Update Customer Details (Requires BOTH SECRET_KEY & User API Key)"
+    dependencies=[Depends(verify_admin_customer_access)],
+    summary="Update Customer Details (Admin Only)"
 )
 def update_customer(customer_id: str, data: CustomerUpdate):
     """Update details of an existing customer."""
@@ -264,8 +265,8 @@ def update_customer(customer_id: str, data: CustomerUpdate):
 
 @router.delete(
     "/customers/{customer_id}",
-    dependencies=[Depends(verify_api_both_keys)],
-    summary="Delete Customer Record (Requires BOTH SECRET_KEY & User API Key)"
+    dependencies=[Depends(verify_admin_customer_access)],
+    summary="Delete Customer Record (Admin Only)"
 )
 def delete_customer(customer_id: str):
     """Delete a customer record by ID."""
@@ -280,8 +281,8 @@ def delete_customer(customer_id: str):
 @router.get(
     "/stats",
     response_model=DashboardStats,
-    dependencies=[Depends(verify_api_both_keys)],
-    summary="Customer Analytics & Statistics (Requires BOTH SECRET_KEY & User API Key)"
+    dependencies=[Depends(verify_admin_customer_access)],
+    summary="Customer Analytics & Statistics (Admin Only)"
 )
 def get_stats():
     """Retrieve summary metrics, source distribution, and city counts."""
@@ -290,8 +291,8 @@ def get_stats():
 
 @router.get(
     "/sources",
-    dependencies=[Depends(verify_api_secret_key := verify_api_both_keys)],
-    summary="List Distinct Platform / User Sources (Requires BOTH SECRET_KEY & User API Key)"
+    dependencies=[Depends(verify_admin_customer_access)],
+    summary="List Distinct Platform / User Sources (Admin Only)"
 )
 def get_sources():
     """Returns a list of all platforms/sources recorded across customers."""

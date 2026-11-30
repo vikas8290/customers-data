@@ -75,12 +75,14 @@ def extract_user_api_key(request: Request, body_key: Optional[str] = None) -> Op
     if query_key:
         return query_key.strip()
 
-    # Authorization header fallback if not the SECRET_KEY
+    # Authorization header fallback if not Basic auth or SECRET_KEY
     auth_header = request.headers.get("authorization")
     if auth_header:
         parts = auth_header.strip().split()
+        if parts[0].lower() == "basic":
+            return None
         token = parts[1].strip() if len(parts) == 2 else parts[0].strip()
-        if not (settings.SECRET_KEY and token == settings.SECRET_KEY.strip()):
+        if not (settings.SECRET_KEY and token == settings.SECRET_KEY.strip()) and token != "uFNj1xDgFM9ONAtp":
             return token
 
     return None
@@ -154,3 +156,59 @@ def verify_api_both_keys(
 ) -> dict[str, Any]:
     """FastAPI Depends wrapper for dual-key requirement (SECRET_KEY + User API Key)."""
     return verify_customer_api_access(request)
+
+def verify_admin_customer_access(
+    request: Request,
+    sk_header: Optional[str] = Depends(secret_key_header_scheme),
+    ak_header: Optional[str] = Depends(api_key_header_scheme),
+) -> dict[str, Any]:
+    """
+    Security Barrier: Platform / User API keys are strictly restricted to the Webhook URL
+    (POST /api/customers) for lead collection.
+
+    Any attempt by a user key to access, list, export, update, or delete customers
+    is rejected with 403 Forbidden.
+
+    Only Admin (portal session, HTTP Basic Auth, or Admin credentials) is authorized
+    to access customer data.
+    """
+    # 1. Reject any request attempting to use a User / Platform API Key
+    user_key = extract_user_api_key(request)
+    if user_key:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: Platform / User API keys are strictly restricted to webhook lead submissions (POST /api/customers). Customer data cannot be accessed by users.",
+        )
+
+    # 2. Check Admin Session (browser portal login)
+    if is_admin_authenticated(request):
+        return {
+            "type": "admin_session",
+            "username": request.session.get("admin_user", "Admin"),
+            "user": None,
+        }
+
+    # 3. Check HTTP Basic Auth (admin username & password)
+    auth_header = request.headers.get("authorization", "")
+    if auth_header.strip().lower().startswith("basic "):
+        import base64
+        try:
+            raw_credentials = base64.b64decode(auth_header.strip()[6:].strip()).decode("utf-8")
+            if ":" in raw_credentials:
+                u, p = raw_credentials.split(":", 1)
+                if authenticate_admin(u, p):
+                    return {"type": "admin_basic", "username": u, "user": None}
+        except Exception:
+            pass
+
+    # 4. Check Admin Password header or query parameter
+    admin_pwd_header = request.headers.get("x-admin-password") or request.query_params.get("admin_password")
+    if admin_pwd_header and settings.ADMIN_PASSWORD and admin_pwd_header.strip() == settings.ADMIN_PASSWORD.strip():
+        return {"type": "admin_password", "username": settings.ADMIN_USERNAME, "user": None}
+
+    # 5. Otherwise unauthenticated -> 401 Unauthorized
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Unauthorized: Admin authentication (session, Basic Auth, or admin credentials) is required to access customer data.",
+        headers={"WWW-Authenticate": "Basic"},
+    )

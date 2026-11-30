@@ -148,11 +148,12 @@ def test_create_customer_with_indian_phone_and_uniqueness():
     assert invalid_phone_res.status_code == 422
     assert "Indian phone numbers must be 10 digits" in str(invalid_phone_res.json())
 
-def test_get_customers_with_both_keys():
+def test_user_key_forbidden_from_customer_data_and_admin_allowed():
     test_user = get_or_create_test_user()
     valid_sk = settings.SECRET_KEY
     valid_ak = test_user.api_key
 
+    # 1. Platform / User API key cannot GET customers -> 403 Forbidden
     response = client.get(
         "/api/customers",
         headers={
@@ -160,11 +161,20 @@ def test_get_customers_with_both_keys():
             "X-API-Key": valid_ak,
         }
     )
-    assert response.status_code == 200
-    data = response.json()
+    assert response.status_code == 403
+    assert "restricted to webhook lead submissions" in response.json()["detail"]
+
+    # 2. Admin via Basic Auth can GET customers -> 200 OK
+    admin_resp = client.get(
+        "/api/customers",
+        auth=(settings.ADMIN_USERNAME, settings.ADMIN_PASSWORD)
+    )
+    assert admin_resp.status_code == 200
+    data = admin_resp.json()
     assert data["success"] is True
     assert "items" in data
     assert "total" in data
+    print("✓ User API key forbidden from reading customers (403) and Admin access verified")
 
 def test_login_flow_and_dashboard():
     if not settings.ADMIN_PASSWORD:
@@ -203,7 +213,12 @@ def test_login_flow_and_dashboard():
     assert users_auth.status_code == 200
     assert "Platform Users & API Keys" in users_auth.text
     assert "Register New Platform / User" in users_auth.text
-    print("✓ Dedicated /users page loads successfully with 200 OK")
+    # Verify 'How Platforms Use Their API Key' section is removed
+    assert "How Platforms Use Their API Key" not in users_auth.text
+    # Verify 'Connect Website' button is added in the user list
+    assert "Connect Website" in users_auth.text
+    assert "openWebsiteCodeModal" in users_auth.text
+    print("✓ Dedicated /users page loads successfully with 200 OK and Connect Website button in user list")
 
 def test_dashboard_charts_and_city_state_filters():
     # 1. Verify dashboard stats have chart data
@@ -232,24 +247,46 @@ def test_dashboard_charts_and_city_state_filters():
     )
     assert cust_res.status_code == 201
 
-    # 3. Test city and state filters in customer list API
-    list_res = client.get(
+    # 3. Test that Platform/User API keys CANNOT access customer list API (403 Forbidden)
+    user_list_res = client.get(
         "/api/customers?city=Jodhpur&state=Rajasthan",
         headers={"X-Secret-Key": valid_sk, "X-API-Key": valid_ak}
+    )
+    assert user_list_res.status_code == 403
+    assert "restricted to webhook lead submissions" in user_list_res.json()["detail"]
+
+    # 4. Test that Platform/User API keys CANNOT export Excel (403 Forbidden)
+    user_excel_res = client.get(
+        "/api/customers/export/excel?city=Jodhpur&state=Rajasthan",
+        headers={"X-Secret-Key": valid_sk, "X-API-Key": valid_ak}
+    )
+    assert user_excel_res.status_code == 403
+
+    # 5. Test that Admin (via session cookie or Basic Auth) CAN access customer list API
+    admin_login = client.post(
+        "/login",
+        data={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+        follow_redirects=False
+    )
+    admin_cookies = admin_login.cookies
+
+    list_res = client.get(
+        "/api/customers?city=Jodhpur&state=Rajasthan",
+        cookies=admin_cookies
     )
     assert list_res.status_code == 200
     list_data = list_res.json()
     assert list_data["total"] >= 1
     assert any(c["city"] == "jodhpur" for c in list_data["items"])
 
-    # 4. Test API Excel export with city and state filters
+    # 6. Test that Admin CAN export Excel via API
     api_excel_res = client.get(
         "/api/customers/export/excel?city=Jodhpur&state=Rajasthan",
-        headers={"X-Secret-Key": valid_sk, "X-API-Key": valid_ak}
+        cookies=admin_cookies
     )
     assert api_excel_res.status_code == 200
     assert "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" in api_excel_res.headers["content-type"]
-    print("✓ API Excel export according to filters passed successfully")
+    print("✓ Platform user key access restriction (403) and Admin access verified successfully")
 
 def test_kolkata_timezone_formatting():
     from datetime import datetime, timezone
@@ -638,12 +675,77 @@ def test_all_data_stored_in_small_letters_and_no_duplicates():
 
     print("✓ All customer data stored in small letters, nil cleaned to null, and no duplicate cities/states verified")
 
+def test_user_key_security_and_connect_button():
+    test_user = get_or_create_test_user()
+    valid_sk = settings.SECRET_KEY
+    valid_ak = test_user.api_key
+
+    # 1. User API key can POST lead to Webhook -> 201 Created
+    random_suffix = str(int(time.time() * 100))[-8:]
+    webhook_res = client.post(
+        "/api/customers",
+        headers={"X-Secret-Key": valid_sk, "X-API-Key": valid_ak},
+        json={"phone": f"94{random_suffix}", "name": "Webhook Lead"}
+    )
+    assert webhook_res.status_code == 201
+    created_cust_id = webhook_res.json()["data"]["id"]
+
+    # 2. User API key CANNOT GET customer list -> 403 Forbidden
+    res_list = client.get("/api/customers", headers={"X-Secret-Key": valid_sk, "X-API-Key": valid_ak})
+    assert res_list.status_code == 403
+    assert "restricted to webhook lead submissions" in res_list.json()["detail"]
+
+    # 3. User API key CANNOT GET single customer -> 403 Forbidden
+    res_single = client.get(f"/api/customers/{created_cust_id}", headers={"X-Secret-Key": valid_sk, "X-API-Key": valid_ak})
+    assert res_single.status_code == 403
+    assert "restricted to webhook lead submissions" in res_single.json()["detail"]
+
+    # 4. User API key CANNOT PUT/update customer -> 403 Forbidden
+    res_put = client.put(f"/api/customers/{created_cust_id}", headers={"X-Secret-Key": valid_sk, "X-API-Key": valid_ak}, json={"name": "Hacked"})
+    assert res_put.status_code == 403
+
+    # 5. User API key CANNOT DELETE customer -> 403 Forbidden
+    res_del = client.delete(f"/api/customers/{created_cust_id}", headers={"X-Secret-Key": valid_sk, "X-API-Key": valid_ak})
+    assert res_del.status_code == 403
+
+    # 6. User API key CANNOT GET stats -> 403 Forbidden
+    res_stats = client.get("/api/stats", headers={"X-Secret-Key": valid_sk, "X-API-Key": valid_ak})
+    assert res_stats.status_code == 403
+
+    # 7. User API key CANNOT GET sources -> 403 Forbidden
+    res_sources = client.get("/api/sources", headers={"X-Secret-Key": valid_sk, "X-API-Key": valid_ak})
+    assert res_sources.status_code == 403
+
+    # 8. Admin CAN access all of the above
+    admin_login = client.post(
+        "/login",
+        data={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+        follow_redirects=False
+    )
+    admin_cookies = admin_login.cookies
+
+    adm_list = client.get("/api/customers", cookies=admin_cookies)
+    assert adm_list.status_code == 200
+
+    adm_single = client.get(f"/api/customers/{created_cust_id}", cookies=admin_cookies)
+    assert adm_single.status_code == 200
+
+    adm_stats = client.get("/api/stats", cookies=admin_cookies)
+    assert adm_stats.status_code == 200
+
+    adm_sources = client.get("/api/sources", cookies=admin_cookies)
+    assert adm_sources.status_code == 200
+
+    # Cleanup the test customer via admin session
+    customer_service.delete_customer(created_cust_id)
+    print("✓ Full security verification: User keys restricted to webhook submissions only, Admin verified for customer operations")
+
 if __name__ == "__main__":
     test_normalize_indian_phone_unit()
     test_health_check()
     test_api_requires_both_secret_key_and_user_api_key()
     test_create_customer_with_indian_phone_and_uniqueness()
-    test_get_customers_with_both_keys()
+    test_user_key_forbidden_from_customer_data_and_admin_allowed()
     test_login_flow_and_dashboard()
     test_dashboard_charts_and_city_state_filters()
     test_kolkata_timezone_formatting()
@@ -656,4 +758,5 @@ if __name__ == "__main__":
     test_connect_website_modal_with_languages_and_data_column()
     test_unavailable_user_defaults_to_customer()
     test_all_data_stored_in_small_letters_and_no_duplicates()
+    test_user_key_security_and_connect_button()
     print("ALL TESTS PASSED SUCCESSFULLY!")

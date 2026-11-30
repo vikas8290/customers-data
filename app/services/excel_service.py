@@ -1,9 +1,18 @@
 import io
 import json
+import re
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from app.models import CustomerInDB
+
+def _clean_str(val: any) -> str:
+    """Strip illegal Excel control characters to prevent IllegalCharacterError."""
+    if val is None:
+        return ""
+    s = str(val)
+    return ILLEGAL_CHARACTERS_RE.sub("", s)
 
 def generate_customers_excel(customers: list[CustomerInDB]) -> io.BytesIO:
     """
@@ -72,18 +81,18 @@ def generate_customers_excel(customers: list[CustomerInDB]) -> io.BytesIO:
         )
         row = [
             idx,
-            customer.id,
+            _clean_str(customer.id),
             created_str,
-            str(customer.phone or ""),
-            str(customer.name or ""),
-            str(customer.email or ""),
-            str(customer.from_source or "Customer"),
-            str(customer.address or ""),
-            str(customer.landmark or ""),
-            str(customer.city or ""),
-            str(customer.state or ""),
-            str(customer.pincode or ""),
-            str(customer.profile or ""),
+            _clean_str(customer.phone),
+            _clean_str(customer.name),
+            _clean_str(customer.email),
+            _clean_str(customer.from_source or "Customer"),
+            _clean_str(customer.address),
+            _clean_str(customer.landmark),
+            _clean_str(customer.city),
+            _clean_str(customer.state),
+            _clean_str(customer.pincode),
+            _clean_str(customer.profile),
         ]
         ws.append(row)
 
