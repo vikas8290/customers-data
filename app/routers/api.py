@@ -338,6 +338,7 @@ def api_update_user(user_id: str, data: UserUpdate, auth: dict = Depends(verify_
             username=data.username,
             email=data.email,
             notes=data.notes,
+            webhook_url=data.webhook_url,
             is_active=data.is_active,
         )
         if not user:
@@ -345,6 +346,22 @@ def api_update_user(user_id: str, data: UserUpdate, auth: dict = Depends(verify_
         return UserResponse(success=True, message="User updated successfully", data=user)
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+
+@router.post(
+    "/admin/users/{user_id}/test-webhook",
+    summary="Admin: Test Webhook Delivery (Requires SECRET_KEY)"
+)
+def api_test_user_webhook(user_id: str, auth: dict = Depends(verify_admin_access)):
+    """Admin sends a test payload to verify user's webhook URL connectivity."""
+    user = user_service.get_user_by_id(user_id)
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+    if not user.webhook_url:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No webhook URL configured for this platform.")
+
+    from app.services.webhook_service import send_test_webhook
+    res = send_test_webhook(user.webhook_url, user.username)
+    return res
 
 @router.delete(
     "/admin/users/{user_id}",

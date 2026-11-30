@@ -145,7 +145,13 @@ def create_customer(
 
         col.update_one({"_id": existing["_id"]}, {"$set": update_fields})
         updated_doc = col.find_one({"_id": existing["_id"]})
-        return doc_to_customer(updated_doc)
+        cust_res = doc_to_customer(updated_doc)
+        try:
+            from app.services.webhook_service import dispatch_customer_webhook
+            dispatch_customer_webhook(cust_res, event="customer.updated")
+        except Exception:
+            pass
+        return cust_res
 
     # 2. Insert new customer document
     doc = {
@@ -172,7 +178,13 @@ def create_customer(
     try:
         result = col.insert_one(doc)
         doc["_id"] = result.inserted_id
-        return doc_to_customer(doc)
+        cust_res = doc_to_customer(doc)
+        try:
+            from app.services.webhook_service import dispatch_customer_webhook
+            dispatch_customer_webhook(cust_res, event="customer.created")
+        except Exception:
+            pass
+        return cust_res
     except Exception as e:
         if "duplicate key" in str(e).lower() or "e11000" in str(e).lower():
             # In case of race condition, enrich existing

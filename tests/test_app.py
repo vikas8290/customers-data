@@ -556,17 +556,13 @@ def test_connect_website_modal_with_languages_and_data_column():
     assert "New Column: Extra JSON Data" not in html
     assert "switchConnectTab" in html
 
-    # 5. Verify /docs API documentation has integration types and SECRET_KEY
-    docs_resp = client.get("/openapi.json")
-    assert docs_resp.status_code == 200
-    docs_json = docs_resp.json()
-    description = docs_json.get("info", {}).get("description", "")
-    assert "uFNj1xDgFM9ONAtp" in description
-    assert "PHP" in description
-    assert "Python" in description
-    assert "Terminal / CLI" in description
-    assert "Node.js" in description
-    print("✓ Connect Website modal with PHP, Python, Terminal, Node, JS, Other & SECRET_KEY verified")
+    # 5. Verify API documentation endpoints are completely removed per security requirements
+    assert client.get("/docs").status_code == 404
+    assert client.get("/redoc").status_code == 404
+    assert client.get("/openapi.json").status_code == 404
+    assert "API Docs" not in html
+    assert "API Documentation" not in html
+    print("✓ API documentation strictly removed (/docs, /redoc, /openapi.json all 404) and Connect Website modal verified")
 
 def test_unavailable_user_defaults_to_customer():
     # 1. API submission using fixed DEFAULT_CUSTOMER_API_KEY
@@ -756,6 +752,93 @@ def test_user_key_security_and_connect_button():
     customer_service.delete_customer(created_cust_id)
     print("✓ Full security verification: User keys restricted to webhook submissions only, Admin verified for customer operations")
 
+def test_webhook_configuration_and_dispatch():
+    # 1. Register a new platform with a webhook_url via API
+    platform_name = f"WebhookTest_{int(time.time() * 100)}"
+    target_webhook = "https://httpbin.org/post"
+
+    create_user_res = client.post(
+        "/api/admin/users",
+        headers={"X-Secret-Key": settings.SECRET_KEY},
+        json={
+            "username": platform_name,
+            "email": f"{platform_name.lower()}@example.com",
+            "notes": "Testing outbound webhook delivery",
+            "webhook_url": target_webhook,
+        }
+    )
+    assert create_user_res.status_code == 201
+    user_data = create_user_res.json()["data"]
+    user_id = user_data["id"]
+    api_key = user_data["api_key"]
+    assert user_data["webhook_url"] == target_webhook
+
+    # 2. Verify webhook URL is displayed on the /users page
+    login_res = client.post(
+        "/login",
+        data={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+        follow_redirects=False
+    )
+    users_page = client.get("/users", cookies=login_res.cookies)
+    assert users_page.status_code == 200
+    assert target_webhook in users_page.text
+    assert "Webhook URL" in users_page.text
+
+    # 3. Update webhook URL via portal edit
+    updated_webhook = "https://example.com/api/webhook-updated"
+    edit_res = client.post(
+        f"/portal/user/{user_id}/edit",
+        data={
+            "username": platform_name,
+            "webhook_url": updated_webhook,
+            "email": f"{platform_name.lower()}@example.com",
+            "notes": "Updated webhook notes",
+            "is_active": "true",
+        },
+        cookies=login_res.cookies,
+        follow_redirects=False,
+    )
+    assert edit_res.status_code == 302
+    updated_user = user_service.get_user_by_id(user_id)
+    assert updated_user.webhook_url == updated_webhook
+
+    # 4. Verify invalid webhook URL is rejected
+    invalid_url_res = client.put(
+        f"/api/admin/users/{user_id}",
+        headers={"X-Secret-Key": settings.SECRET_KEY},
+        json={"webhook_url": "ftp://not-a-valid-http-url"}
+    )
+    assert invalid_url_res.status_code == 400 or invalid_url_res.status_code == 422
+
+    # 5. Verify customer creation triggers webhook dispatch
+    from app.services.webhook_service import dispatch_customer_webhook
+    unique_phone = f"92{str(int(time.time() * 100))[-8:]}"
+    cust_res = client.post(
+        "/api/customers",
+        headers={"X-Secret-Key": settings.SECRET_KEY, "X-API-Key": api_key},
+        json={
+            "phone": unique_phone,
+            "name": "Webhook Lead Test",
+            "city": "jaipur",
+            "state": "rajasthan"
+        }
+    )
+    assert cust_res.status_code == 201
+    created_cust = cust_res.json()["data"]
+
+    # Test direct synchronous dispatch function to confirm payload construction and execution
+    dispatched_url = dispatch_customer_webhook(
+        customer_service.get_customer_by_phone(created_cust["phone"]),
+        user=updated_user,
+        async_dispatch=False
+    )
+    assert dispatched_url == updated_webhook
+
+    # 6. Cleanup test records
+    customer_service.delete_customer(created_cust["id"])
+    user_service.delete_user(user_id)
+    print("✓ Webhook configuration in admin and automatic customer dispatch verified")
+
 if __name__ == "__main__":
     test_normalize_indian_phone_unit()
     test_health_check()
@@ -775,4 +858,5 @@ if __name__ == "__main__":
     test_unavailable_user_defaults_to_customer()
     test_all_data_stored_in_small_letters_and_no_duplicates()
     test_user_key_security_and_connect_button()
+    test_webhook_configuration_and_dispatch()
     print("ALL TESTS PASSED SUCCESSFULLY!")

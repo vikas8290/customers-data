@@ -80,6 +80,7 @@ def create_user(data: UserCreate) -> UserInDB:
         "username": username,
         "email": data.email.strip().lower() if data.email else None,
         "notes": data.notes.strip() if data.notes else None,
+        "webhook_url": data.webhook_url.strip() if data.webhook_url else None,
         "api_key": api_key,
         "is_active": True,
         "created_at": now,
@@ -159,9 +160,10 @@ def update_user(
     username: Optional[str] = None,
     email: Optional[str] = None,
     notes: Optional[str] = None,
+    webhook_url: Optional[str] = None,
     is_active: Optional[bool] = None,
 ) -> Optional[UserInDB]:
-    """Update user / platform details with duplicate name prevention."""
+    """Update user / platform details with duplicate name prevention and webhook configuration."""
     try:
         obj_id = ObjectId(user_id)
     except Exception:
@@ -194,6 +196,9 @@ def update_user(
 
     if notes is not None:
         update_data["notes"] = notes.strip() if notes.strip() else None
+
+    if webhook_url is not None:
+        update_data["webhook_url"] = webhook_url.strip() if webhook_url.strip() else None
 
     if is_active is not None:
         update_data["is_active"] = bool(is_active)

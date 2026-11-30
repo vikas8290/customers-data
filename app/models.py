@@ -376,6 +376,7 @@ class UserCreate(BaseModel):
     username: str = Field(..., description="Platform / User name (e.g. Shopify, Website-1, MobileApp, Rahul)")
     email: Optional[str] = Field(default=None, description="Optional contact email")
     notes: Optional[str] = Field(default=None, description="Optional platform notes or description")
+    webhook_url: Optional[str] = Field(default=None, description="Webhook URL to receive customer data after submission")
 
     @field_validator("username")
     @classmethod
@@ -385,19 +386,45 @@ class UserCreate(BaseModel):
             raise ValueError("User/Platform name cannot be empty.")
         return cleaned
 
+    @field_validator("webhook_url")
+    @classmethod
+    def validate_webhook_url(cls, v: Optional[str]) -> Optional[str]:
+        if not v:
+            return None
+        cleaned = str(v).strip()
+        if not cleaned:
+            return None
+        if not (cleaned.startswith("http://") or cleaned.startswith("https://")):
+            raise ValueError("Webhook URL must start with http:// or https://")
+        return cleaned
+
 class UserUpdate(BaseModel):
     username: Optional[str] = None
     email: Optional[str] = None
     notes: Optional[str] = None
+    webhook_url: Optional[str] = None
     is_active: Optional[bool] = None
 
     model_config = ConfigDict(extra="ignore")
+
+    @field_validator("webhook_url")
+    @classmethod
+    def validate_webhook_url(cls, v: Optional[str]) -> Optional[str]:
+        if not v:
+            return None
+        cleaned = str(v).strip()
+        if not cleaned:
+            return None
+        if not (cleaned.startswith("http://") or cleaned.startswith("https://")):
+            raise ValueError("Webhook URL must start with http:// or https://")
+        return cleaned
 
 class UserInDB(BaseModel):
     id: str
     username: str
     email: Optional[str] = None
     notes: Optional[str] = None
+    webhook_url: Optional[str] = None
     api_key: str
     is_active: bool = True
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

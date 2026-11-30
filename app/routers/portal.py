@@ -409,6 +409,7 @@ def portal_add_user(
     username: str = Form(...),
     email: Optional[str] = Form(None),
     notes: Optional[str] = Form(None),
+    webhook_url: Optional[str] = Form(None),
     redirect_to: Optional[str] = Form("/users"),
 ):
     """Admin registers a user/platform and generates their API Key."""
@@ -418,14 +419,19 @@ def portal_add_user(
     dest = redirect_to or "/users"
     sep = "&" if "?" in dest else "?"
     try:
-        data = UserCreate(username=username, email=email or None, notes=notes or None)
+        data = UserCreate(
+            username=username,
+            email=email or None,
+            notes=notes or None,
+            webhook_url=webhook_url or None,
+        )
         new_user = user_service.create_user(data)
         return RedirectResponse(
             url=f"{dest}{sep}msg=user_added&new_user={new_user.username}&new_key={new_user.api_key}",
             status_code=status.HTTP_302_FOUND
         )
     except Exception as e:
-        return RedirectResponse(url=f"{dest}{sep}error={str(e)}", status_code=status.HTTP_302_FOUND)
+        return RedirectResponse(url=f"{dest}{sep}error={quote_plus(str(e))}", status_code=status.HTTP_302_FOUND)
 
 @router.post("/portal/user/{user_id}/delete", include_in_schema=False)
 def portal_delete_user(request: Request, user_id: str, redirect_to: Optional[str] = Form("/users")):
@@ -456,6 +462,7 @@ def portal_edit_user(
     username: str = Form(...),
     email: Optional[str] = Form(None),
     notes: Optional[str] = Form(None),
+    webhook_url: Optional[str] = Form(None),
     is_active: Optional[bool] = Form(True),
     redirect_to: Optional[str] = Form("/users"),
 ):
@@ -471,12 +478,42 @@ def portal_edit_user(
             username=username,
             email=email,
             notes=notes,
+            webhook_url=webhook_url,
             is_active=is_active,
         )
         return RedirectResponse(url=f"{dest}{sep}msg=user_updated", status_code=status.HTTP_302_FOUND)
     except Exception as e:
         err_text = quote_plus(str(e))
         return RedirectResponse(url=f"{dest}{sep}error={err_text}", status_code=status.HTTP_302_FOUND)
+
+@router.post("/portal/user/{user_id}/test-webhook", include_in_schema=False)
+def portal_test_user_webhook(request: Request, user_id: str, redirect_to: Optional[str] = Form("/users")):
+    """Admin tests webhook connectivity for a user/platform."""
+    if not is_admin_authenticated(request):
+        return RedirectResponse(url="/login", status_code=status.HTTP_302_FOUND)
+
+    dest = redirect_to or "/users"
+    sep = "&" if "?" in dest else "?"
+    user = user_service.get_user_by_id(user_id)
+    if not user or not user.webhook_url:
+        return RedirectResponse(
+            url=f"{dest}{sep}error={quote_plus('No webhook URL configured for this platform.')}",
+            status_code=status.HTTP_302_FOUND
+        )
+
+    from app.services.webhook_service import send_test_webhook
+    res = send_test_webhook(user.webhook_url, user.username)
+    if res.get("success"):
+        return RedirectResponse(
+            url=f"{dest}{sep}msg=webhook_test_success&test_status={res.get('status_code')}",
+            status_code=status.HTTP_302_FOUND
+        )
+    else:
+        err_msg = res.get("error") or f"HTTP {res.get('status_code')}: {res.get('response_text')}"
+        return RedirectResponse(
+            url=f"{dest}{sep}error={quote_plus(f'Webhook Test Failed: {err_msg}')}",
+            status_code=status.HTTP_302_FOUND
+        )
 
 @router.get("/export/excel", summary="Export Customers to Excel Spreadsheet")
 def export_excel(

@@ -56,11 +56,9 @@ app = FastAPI(
     ),
     version="1.0.0",
     lifespan=lifespan,
-    docs_url="/docs",
-    redoc_url="/redoc",
-    swagger_ui_parameters={
-        "supportedSubmitMethods": []  # Read-only document mode: disables live API execution in Swagger UI
-    }
+    docs_url=None,       # Disabled per security requirements: API documentation removed
+    redoc_url=None,      # Disabled per security requirements: ReDoc documentation removed
+    openapi_url=None,    # Disabled per security requirements: OpenAPI schema removed
 )
 
 # CORS Middleware (Allows any website to submit customer data to /api/customers)
