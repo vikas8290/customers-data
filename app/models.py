@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from typing import Optional, Any
-from pydantic import BaseModel, Field, ConfigDict, field_validator
+from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator
 import html
 import re
 
@@ -274,15 +274,76 @@ class CustomerUpdate(BaseModel):
     def clean_email(cls, v: Any) -> Optional[str]:
         return normalize_text_lower(v)
 
+def calculate_customer_percentage(customer_data: Any) -> int:
+    """
+    Calculate customer profile data completeness percentage (0 to 100%).
+    Evaluates 10 core fields, each contributing 10%:
+    1. phone (required)
+    2. name
+    3. email
+    4. address
+    5. landmark
+    6. city
+    7. state
+    8. pincode
+    9. profile (avatar image URL)
+    10. from_source / from (platform source) or extra data
+    """
+    def _is_filled(val: Any) -> bool:
+        if val is None:
+            return False
+        if isinstance(val, dict):
+            return len(val) > 0
+        s = str(val).strip().lower()
+        return s not in ("", "none", "null", "nil", "-", "n/a", "undefined")
+
+    if isinstance(customer_data, dict):
+        get_val = lambda k: customer_data.get(k)
+    else:
+        get_val = lambda k: getattr(customer_data, k, None)
+
+    filled = 0
+    if _is_filled(get_val("phone")):
+        filled += 1
+    if _is_filled(get_val("name")):
+        filled += 1
+    if _is_filled(get_val("email")):
+        filled += 1
+    if _is_filled(get_val("address")):
+        filled += 1
+    if _is_filled(get_val("landmark")):
+        filled += 1
+    if _is_filled(get_val("city")):
+        filled += 1
+    if _is_filled(get_val("state")):
+        filled += 1
+    if _is_filled(get_val("pincode")):
+        filled += 1
+    if _is_filled(get_val("profile")):
+        filled += 1
+
+    src = get_val("from_source") or get_val("from")
+    extra = get_val("data")
+    if _is_filled(src) or _is_filled(extra):
+        filled += 1
+
+    return min(100, filled * 10)
+
 class CustomerInDB(CustomerBase):
     id: str
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: Optional[datetime] = None
+    data_percentage: int = 0
 
     model_config = ConfigDict(
         populate_by_name=True,
         from_attributes=True
     )
+
+    @model_validator(mode="after")
+    def compute_data_percentage(self) -> "CustomerInDB":
+        self.data_percentage = calculate_customer_percentage(self)
+        return self
 
 class CustomerResponse(BaseModel):
     success: bool = True
@@ -307,6 +368,7 @@ class DashboardStats(BaseModel):
     top_states: Optional[list[dict[str, Any]]] = Field(default_factory=list)
     chart_daily_labels: Optional[list[str]] = Field(default_factory=list)
     chart_daily_values: Optional[list[int]] = Field(default_factory=list)
+    avg_data_percentage: Optional[int] = 0
 
 # ================= USER / API KEY MODELS =================
 

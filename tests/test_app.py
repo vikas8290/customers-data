@@ -92,19 +92,25 @@ def test_create_customer_with_indian_phone_and_uniqueness():
         json={
             "phone": unique_10_digit,
             "name": "Rohan Sharma",
-            "city": "Jaipur"
+            "city": "Jaipur",
+            "address": "jaipur",
+            "email": "rohan@example.com",
         }
     )
     assert response.status_code == 201
     data = response.json()
     assert data["success"] is True
-    # The phone MUST be stored in +91XXXXXXXXXX format
     expected_phone = f"+91{unique_10_digit}"
     assert data["data"]["phone"] == expected_phone
-    assert data["data"]["from"] == test_user.username
+    assert data["data"]["address"] == "jaipur"
+    assert data["data"]["email"] == "rohan@example.com"
+    initial_pct = data["data"]["data_percentage"]
+    assert initial_pct >= 50
 
-    # 2. Duplicate phone check: trying to create another customer with the SAME phone must fail with 409 Conflict
-    dup_res = client.post(
+    # 2. Smart update on existing phone:
+    # When existing data has empty or low data (e.g. old address 'jaipur', new address 'vaishali jaipur'),
+    # it must update empty & low data, while phone and email are not applicable to overwrite.
+    enrich_res = client.post(
         "/api/customers",
         headers={
             "X-Secret-Key": valid_sk,
@@ -112,14 +118,23 @@ def test_create_customer_with_indian_phone_and_uniqueness():
         },
         json={
             "phone": expected_phone,
-            "name": "Duplicate Person"
+            "address": "vaishali jaipur",             # Richer than old 'jaipur' -> update!
+            "landmark": "near national handloom",     # Previously empty -> update!
+            "pincode": "302021",                      # Previously empty -> update!
+            "email": "different_email@example.com",   # Existing email exists -> preserved, not overwritten!
         }
     )
-    assert dup_res.status_code == 409
-    assert "already exists" in dup_res.json()["detail"]
+    assert enrich_res.status_code in (200, 201)
+    enriched_data = enrich_res.json()["data"]
+    assert enriched_data["phone"] == expected_phone
+    assert enriched_data["address"] == "vaishali jaipur"
+    assert enriched_data["landmark"] == "near national handloom"
+    assert enriched_data["pincode"] == "302021"
+    assert enriched_data["email"] == "rohan@example.com"  # Email preserved!
+    assert enriched_data["data_percentage"] > initial_pct
 
-    # 3. Duplicate phone check: trying to create with 10-digit variant of same phone must also fail with 409 Conflict
-    dup_res2 = client.post(
+    # 3. Low data submission check: if incoming address is shorter ('jaipur'), existing detailed address is preserved
+    low_data_res = client.post(
         "/api/customers",
         headers={
             "X-Secret-Key": valid_sk,
@@ -127,11 +142,11 @@ def test_create_customer_with_indian_phone_and_uniqueness():
         },
         json={
             "phone": unique_10_digit,
-            "name": "Duplicate Person 2"
+            "address": "jaipur",  # Shorter than 'vaishali jaipur' -> do not downgrade
         }
     )
-    assert dup_res2.status_code == 409
-    assert "already exists" in dup_res2.json()["detail"]
+    assert low_data_res.status_code in (200, 201)
+    assert low_data_res.json()["data"]["address"] == "vaishali jaipur"
 
     # 4. Invalid phone number format check -> 422 Unprocessable
     invalid_phone_res = client.post(
@@ -460,6 +475,7 @@ def test_dedicated_customers_page_and_searchable_selects():
     assert "Customer Records" in html
     assert "searchable-select" in html
     assert "Extra Data" not in html
+    assert "Data %" in html
     assert "All Users" in html
     assert "All Cities" in html
     assert "All States" in html

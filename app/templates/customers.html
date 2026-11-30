@@ -216,6 +216,7 @@
                         <th class="py-3.5 px-4">Phone & Email</th>
                         <th class="py-3.5 px-4">Location</th>
                         <th class="py-3.5 px-4">Source & Date (IST)</th>
+                        <th class="py-3.5 px-4 text-center">Data %</th>
                         <th class="py-3.5 px-4 text-center">Actions</th>
                     </tr>
                 </thead>
@@ -319,6 +320,18 @@
                                 </div>
                             </td>
 
+                            <!-- 5. Data Completeness Percentage -->
+                            <td class="py-3.5 px-4 text-center whitespace-nowrap">
+                                <div class="inline-flex flex-col items-center gap-1">
+                                    <span class="text-xs font-bold px-2 py-0.5 rounded-full {% if c.data_percentage >= 80 %}bg-emerald-50 text-emerald-700 border border-emerald-200{% elif c.data_percentage >= 50 %}bg-blue-50 text-blue-700 border border-blue-200{% else %}bg-amber-50 text-amber-700 border border-amber-200{% endif %}">
+                                        {{ c.data_percentage }}%
+                                    </span>
+                                    <div class="w-14 h-1.5 rounded-full bg-slate-100 overflow-hidden border border-slate-200/60">
+                                        <div class="h-full rounded-full {% if c.data_percentage >= 80 %}bg-emerald-500{% elif c.data_percentage >= 50 %}bg-blue-500{% else %}bg-amber-500{% endif %}" style="width: {{ c.data_percentage }}%"></div>
+                                    </div>
+                                </div>
+                            </td>
+
                             <!-- Actions -->
                             <td class="py-3.5 px-4 text-center whitespace-nowrap">
                                 <div class="inline-flex items-center gap-1">
@@ -363,7 +376,7 @@
                         {% endfor %}
                     {% else %}
                         <tr>
-                            <td colspan="6" class="text-center py-16">
+                            <td colspan="7" class="text-center py-16">
                                 <div class="w-14 h-14 mx-auto rounded-2xl bg-slate-100 flex items-center justify-center text-slate-400 mb-3">
                                     <i data-lucide="search-x" class="w-7 h-7"></i>
                                 </div>
@@ -857,7 +870,25 @@
             hour12: true
         }) : 'N/A';
 
+        const pct = customer.data_percentage || 0;
+        const pctColorClass = pct >= 80 ? 'text-emerald-700' : (pct >= 50 ? 'text-blue-700' : 'text-amber-700');
+        const pctBgClass = pct >= 80 ? 'bg-emerald-500' : (pct >= 50 ? 'bg-blue-500' : 'bg-amber-500');
+
         content.innerHTML = `
+            <!-- Data Completeness % Meter -->
+            <div class="bg-indigo-50/70 border border-indigo-200/80 rounded-xl p-3 flex items-center justify-between shadow-xs">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="pie-chart" class="w-4 h-4 text-indigo-600"></i>
+                    <span class="text-xs font-bold text-indigo-950">Customer Data Completeness:</span>
+                </div>
+                <div class="flex items-center gap-2.5">
+                    <div class="w-24 h-2 rounded-full bg-slate-200 overflow-hidden">
+                        <div class="h-full rounded-full ${pctBgClass}" style="width: ${pct}%"></div>
+                    </div>
+                    <span class="text-xs font-bold font-mono ${pctColorClass}">${pct}%</span>
+                </div>
+            </div>
+
             <div class="bg-slate-50 p-4 rounded-xl space-y-2 border border-slate-200">
                 <div class="flex items-center justify-between">
                     <span class="text-xs uppercase font-semibold text-slate-400">Phone (Required)</span>

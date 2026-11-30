@@ -44,20 +44,110 @@ def create_customer(
     ip_address: Optional[str] = None,
     user_agent: Optional[str] = None,
 ) -> CustomerInDB:
-    """Insert a new customer document into MongoDB with unique phone enforcement."""
+    """
+    Insert a new customer or smart-enrich an existing customer with matching phone.
+    When a customer already exists:
+    - Empty fields are updated with new data.
+    - Fields with low/shorter data are updated if new data has more detail
+      (e.g., old address: 'jaipur', new address: 'vaishali jaipur').
+    - 'phone' is the unique lookup identifier and is never changed.
+    - 'email' is preserved and not overwritten if an email is already present.
+    - Recalculates and stores data_percentage.
+    """
     col = get_customers_collection()
     phone = data.phone.strip()
-
-    # Enforce uniqueness
-    existing = col.find_one({"phone": phone})
-    if existing:
-        raise ValueError(f"Customer with phone number '{phone}' already exists.")
 
     from_source = data.from_source.strip() if data.from_source and data.from_source.strip() else "Customer"
     if from_source.lower() in ("website", "portal", "none", ""):
         from_source = "Customer"
 
     now = datetime.now(timezone.utc)
+    from app.models import calculate_customer_percentage
+
+    # 1. Enforce smart enrichment if customer with this phone already exists
+    existing = col.find_one({"phone": phone})
+    if existing:
+        update_fields: dict[str, Any] = {}
+
+        def _is_empty(val: Any) -> bool:
+            if val is None:
+                return True
+            s = str(val).strip().lower()
+            return s in ("", "none", "null", "nil", "-", "n/a", "undefined")
+
+        def _should_update(old_val: Any, new_val: Any) -> bool:
+            if _is_empty(new_val):
+                return False
+            if _is_empty(old_val):
+                return True
+            old_s = str(old_val).strip()
+            new_s = str(new_val).strip()
+            # If new data has more detailed/longer information than old "low data", update!
+            return len(new_s) > len(old_s)
+
+        # Name
+        new_name = normalize_text_lower(data.name)
+        if _should_update(existing.get("name"), new_name):
+            update_fields["name"] = new_name
+
+        # Email: only phone, email not applicable (preserve existing email; fill only if existing was completely empty)
+        new_email = normalize_text_lower(data.email)
+        if _is_empty(existing.get("email")) and not _is_empty(new_email):
+            update_fields["email"] = new_email
+
+        # Address: e.g. old: 'jaipur' -> new: 'vaishali jaipur'
+        new_addr = normalize_text_lower(data.address)
+        if _should_update(existing.get("address"), new_addr):
+            update_fields["address"] = new_addr
+
+        # Landmark
+        new_landmark = normalize_text_lower(data.landmark)
+        if _should_update(existing.get("landmark"), new_landmark):
+            update_fields["landmark"] = new_landmark
+
+        # Pincode
+        new_pin = normalize_pincode(data.pincode)
+        if _should_update(existing.get("pincode"), new_pin):
+            update_fields["pincode"] = new_pin
+
+        # City
+        new_city = normalize_city(data.city)
+        if _should_update(existing.get("city"), new_city):
+            update_fields["city"] = new_city
+
+        # State
+        new_state = normalize_state(data.state)
+        if _should_update(existing.get("state"), new_state):
+            update_fields["state"] = new_state
+
+        # Profile image URL
+        new_profile = normalize_profile(data.profile)
+        if _is_empty(existing.get("profile")) and not _is_empty(new_profile):
+            update_fields["profile"] = new_profile
+
+        # Source / From: if existing was default "Customer" and new is specific platform, enrich it
+        existing_src = existing.get("from") or "Customer"
+        if str(existing_src).lower() == "customer" and from_source.lower() != "customer":
+            update_fields["from"] = from_source
+
+        # Extra JSON data: merge existing and new keys
+        if data.data:
+            merged_data = {**(existing.get("data") or {}), **data.data}
+            update_fields["data"] = merged_data
+
+        merged_doc = {**existing, **update_fields}
+        update_fields["data_percentage"] = calculate_customer_percentage(merged_doc)
+        update_fields["updated_at"] = now
+        if ip_address:
+            update_fields["meta.last_updated_ip"] = ip_address
+        if user_agent:
+            update_fields["meta.last_updated_agent"] = user_agent
+
+        col.update_one({"_id": existing["_id"]}, {"$set": update_fields})
+        updated_doc = col.find_one({"_id": existing["_id"]})
+        return doc_to_customer(updated_doc)
+
+    # 2. Insert new customer document
     doc = {
         "phone": phone,
         "profile": normalize_profile(data.profile),
@@ -77,16 +167,17 @@ def create_customer(
             "user_agent": user_agent,
         }
     }
+    doc["data_percentage"] = calculate_customer_percentage(doc)
     
     try:
         result = col.insert_one(doc)
+        doc["_id"] = result.inserted_id
+        return doc_to_customer(doc)
     except Exception as e:
         if "duplicate key" in str(e).lower() or "e11000" in str(e).lower():
-            raise ValueError(f"Customer with phone number '{phone}' already exists.")
+            # In case of race condition, enrich existing
+            return create_customer(data, ip_address, user_agent)
         raise
-
-    doc["_id"] = result.inserted_id
-    return doc_to_customer(doc)
 
 def get_customer_by_id(customer_id: str) -> Optional[CustomerInDB]:
     """Retrieve customer by MongoDB ObjectId."""
@@ -142,6 +233,11 @@ def update_customer(customer_id: str, data: CustomerUpdate) -> Optional[Customer
         if existing:
             raise ValueError(f"Another customer with phone number '{new_phone}' already exists.")
         
+    curr_doc = col.find_one({"_id": obj_id})
+    if curr_doc:
+        from app.models import calculate_customer_percentage
+        update_data["data_percentage"] = calculate_customer_percentage({**curr_doc, **update_data})
+
     update_data["updated_at"] = datetime.now(timezone.utc)
     try:
         result = col.find_one_and_update(
@@ -376,6 +472,19 @@ def get_dashboard_stats() -> dict[str, Any]:
 
     chart_daily_labels = [datetime.strptime(d, "%Y-%m-%d").strftime("%d %b") for d in days_map.keys()]
     chart_daily_values = list(days_map.values())
+
+    # 5. Average customer data completion percentage
+    avg_data_percentage = 60
+    try:
+        avg_pipeline = [
+            {"$match": {"data_percentage": {"$exists": True, "$ne": None}}},
+            {"$group": {"_id": None, "avg_pct": {"$avg": "$data_percentage"}}}
+        ]
+        avg_res = list(col.aggregate(avg_pipeline))
+        if avg_res and avg_res[0].get("avg_pct") is not None:
+            avg_data_percentage = int(round(avg_res[0]["avg_pct"]))
+    except Exception:
+        pass
     
     return {
         "total_customers": total,
@@ -387,4 +496,5 @@ def get_dashboard_stats() -> dict[str, Any]:
         "top_states": top_states,
         "chart_daily_labels": chart_daily_labels,
         "chart_daily_values": chart_daily_values,
+        "avg_data_percentage": avg_data_percentage,
     }

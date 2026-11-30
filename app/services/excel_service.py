@@ -59,6 +59,7 @@ def generate_customers_excel(customers: list[CustomerInDB]) -> io.BytesIO:
         "State",
         "Pincode",
         "Profile / Notes",
+        "Data Completeness (%)",
     ]
 
     ws.append(headers)
@@ -93,6 +94,7 @@ def generate_customers_excel(customers: list[CustomerInDB]) -> io.BytesIO:
             _clean_str(customer.state),
             _clean_str(customer.pincode),
             _clean_str(customer.profile),
+            f"{customer.data_percentage}%",
         ]
         ws.append(row)
 
@@ -106,8 +108,8 @@ def generate_customers_excel(customers: list[CustomerInDB]) -> io.BytesIO:
             cell.border = cell_border
             cell.font = phone_font if col_idx == 4 else data_font
             
-            # Alignments: S.No, ID, Date, Phone, Pincode -> centered; others left
-            if col_idx in [1, 2, 3, 4, 12]:
+            # Alignments: S.No, ID, Date, Phone, Pincode, Data % -> centered; others left
+            if col_idx in [1, 2, 3, 4, 12, 14]:
                 cell.alignment = center_align
             else:
                 cell.alignment = left_align
